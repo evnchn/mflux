@@ -446,7 +446,7 @@ Each checkpoint zip (e.g., `0000030_checkpoint.zip`) is a self-contained snapsho
 
 ## Output files
 
-Use `--output` to set the output filename. When generating multiple seeds or images, MFLUX appends suffixes automatically.
+Use `--output` to set the output filename. When generating multiple seeds or images, MFLUX appends suffixes automatically. MFLUX checks the name before it loads the model: it must end in an image extension such as `.png`, and the folder must be writable.
 ```sh
 mflux-generate-z-image-turbo \
   --model z-image-turbo \
