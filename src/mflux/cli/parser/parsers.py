@@ -526,7 +526,8 @@ class CommandLineParser(argparse.ArgumentParser):
         # The image is saved after the last step, so a bad --output would lose a finished image.
         placeholders: dict[str, int | str] = {"seed": (getattr(namespace, "seed", None) or [0])[0]}
         if isinstance(getattr(namespace, "image_path", None), list):
-            placeholders["image_name"] = namespace.image_path[0].stem
+            # A folder such as "." has an empty stem.
+            placeholders["image_name"] = namespace.image_path[0].stem or "image"
         try:
             output_path = Path(namespace.output.format(**placeholders))
         except (AttributeError, IndexError, KeyError, TypeError, ValueError):

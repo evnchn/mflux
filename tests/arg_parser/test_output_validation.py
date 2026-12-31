@@ -7,13 +7,13 @@ from mflux.cli.parser.parsers import CommandLineParser
 
 class OutputParser:
     @staticmethod
-    def parse(monkeypatch: pytest.MonkeyPatch, *argv: str, upscale: bool = False):
+    def parse(monkeypatch: pytest.MonkeyPatch, *argv: str, upscale: str | None = None):
         parser = CommandLineParser()
         parser.add_general_arguments()
         parser.add_model_arguments(require_model_arg=False)
         if upscale:
             parser.add_seedvr2_upscale_arguments()
-            argv = ("--image-path", "photo.png", *argv)
+            argv = ("--image-path", upscale, *argv)
         else:
             parser.add_image_generator_arguments()
             argv = ("--prompt", "x", *argv)
@@ -64,10 +64,12 @@ def test_usable_output_is_kept(monkeypatch, tmp_path, output):
 
 
 @pytest.mark.fast
-def test_upscale_commands_accept_the_image_name_placeholder(monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    ("image_path", "output"), [("photo.png", "big_{image_name}_{seed}.png"), (".", "{image_name}.png")]
+)
+def test_upscale_commands_accept_the_image_name_placeholder(monkeypatch, tmp_path, image_path, output):
     monkeypatch.chdir(tmp_path)
-    args = OutputParser.parse(monkeypatch, "--output", "big_{image_name}_{seed}.png", upscale=True)
-    assert args.output == "big_{image_name}_{seed}.png"
+    assert OutputParser.parse(monkeypatch, "--output", output, upscale=image_path).output == output
 
 
 @pytest.mark.fast
