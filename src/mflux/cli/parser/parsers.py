@@ -1,12 +1,15 @@
 import argparse
 import json
 import math
+import os
 import random
 import sys
 import time
 import typing as t
 import warnings
 from pathlib import Path
+
+import PIL.Image
 
 from mflux.cli.defaults import defaults as ui_defaults
 from mflux.models.common.compute_precision import ComputePrecision
@@ -141,6 +144,7 @@ class CommandLineParser(argparse.ArgumentParser):
         self.supports_image_to_image = False
         self.supports_image_outpaint = False
         self.supports_lora = False
+        self.supports_image_output = False
         self.require_model_arg = True
         self.require_init_image = False
         self.require_image_paths = False
@@ -371,6 +375,7 @@ class CommandLineParser(argparse.ArgumentParser):
         self.add_argument("--float32", action=argparse.BooleanOptionalAction, default=False, help="Run the transformer hidden stream in float32, as in mflux 0.20 and earlier. On an M5, the default bfloat16 stream is about 30%% faster. The two streams give slightly different images for the same seed. Use this flag to reproduce an image from an older release.")
 
     def add_output_arguments(self) -> None:
+        self.supports_image_output = True
         # --metadata and --no-metadata are the first released names (#703). They stay as aliases.
         self.add_argument("--make-conf", "--metadata", dest="metadata", action="store_true", help="Write the generation parameters to a JSON sidecar (<output>.metadata.json). Use it again with --config-from-conf/-C.")
         self.add_argument("--no-exif", "--no-metadata", dest="no_metadata", action="store_true", help="Do not embed generation metadata (EXIF UserComment and friends) in the output image. Independent of --make-conf, which writes the JSON sidecar.")
@@ -516,6 +521,30 @@ class CommandLineParser(argparse.ArgumentParser):
                 self.error(f"Invalid image strength '{group[1]}' for '{group[0]}'.\nTip: --image takes a PATH and an optional numeric STRENGTH: --image {group[0]} 0.6")  # fmt: off
         else:
             self.error(f"--image takes one PATH and an optional STRENGTH but got {len(group)} values: {' '.join(group)}\nTip: --image photo.jpg 0.6")  # fmt: off
+
+    def _validate_output(self, namespace: argparse.Namespace) -> None:
+        # The image is saved after the last step, so a bad --output would lose a finished image.
+        placeholders: dict[str, int | str] = {"seed": (getattr(namespace, "seed", None) or [0])[0]}
+        if isinstance(getattr(namespace, "image_path", None), list):
+            # A folder such as "." has an empty stem.
+            placeholders["image_name"] = namespace.image_path[0].stem or "image"
+        try:
+            output_path = Path(namespace.output.format(**placeholders))
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            names = " and ".join(f"{{{name}}}" for name in placeholders)
+            self.error(f"--output {namespace.output!r} has braces that mflux cannot fill in.\nTip: only {names} can be used. Write {{{{ and }}}} for literal braces.")  # fmt: off
+
+        extension = output_path.suffix.lower()
+        if PIL.Image.registered_extensions().get(extension) not in PIL.Image.SAVE:
+            problem = f"has the extension {extension!r}, which is not an image format" if extension else "has no file extension"  # fmt: off
+            self.error(f"--output {namespace.output!r} {problem}.\nTip: use a name such as {output_path.stem or 'image'}.png")
+
+        # Missing folders are made at save time, so check the nearest one that exists.
+        folder = output_path.absolute().parent
+        while not os.path.exists(folder):
+            folder = folder.parent
+        if not (folder.is_dir() and os.access(folder, os.W_OK | os.X_OK)):
+            self.error(f"--output {namespace.output!r} cannot be written: {str(folder)!r} is not a writable folder.")
 
     def parse_args(self) -> argparse.Namespace:  # type: ignore
         namespace = super().parse_args()
@@ -840,6 +869,9 @@ class CommandLineParser(argparse.ArgumentParser):
         if self.supports_image_generation and namespace.seed is None:
             # final default: did not obtain seed from metadata, --seed, or --auto-seeds
             namespace.seed = [int(time.time())]
+
+        if self.supports_image_output:
+            self._validate_output(namespace)
 
         if self.supports_image_generation and len(namespace.seed) > 1:
             # auto append seed-$value to output names for multi image generations
